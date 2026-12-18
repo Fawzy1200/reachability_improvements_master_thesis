@@ -1,0 +1,128 @@
+function cMZ = mtimes(factor1,factor2)
+% mtimes - Overloaded '.*' operator for the multiplication of a matrix or an
+%          interval matrix with a constrained matrix zonotope
+%
+% Syntax:
+%    cZ = times(cmz,cZ)
+%
+% Inputs:
+%    cmz - constrained matrix zonotope
+%    cz - conZonotope or zonotope object
+%
+% Outputs:
+%    cZ - constrained zonotpe after multiplication
+%
+% Example:
+%
+%    G = [0 1 0 1;0 1 2 -1];
+%    A = [-2 1 -1];
+%    b = 2;
+%    cz = conZonotope(Z,A,b);
+%    cMul = [3 1;2 4] * cz;
+%
+%    hold on
+%    plot(cZono,[1,2],'r');
+%    plot(cMul,[1,2],'b');
+%
+% Other m-files required: none
+% Subfunctions: none
+% MAT-files required: none
+%
+% See also: plus
+
+% Author:       Amr Alanwar
+% Written:
+% Last update:  ---
+% Last revision:---
+
+%------------- BEGIN CODE --------------
+
+if isa(factor2,'conZonotope')
+    if isempty(factor2.A)
+        matrixczono = factor1;
+        zono = zonotope(factor2.Z);
+        cMZ = matrixczono*zono;
+    else
+        cmz = factor1;
+        cz = factor2;
+        res_center = cmz.center * cz.Z(:, 1);
+        gen_count = cmz.gens + size(cz.Z, 2) - 1 + cmz.gens * (size(cz.Z, 2) - 1);
+        res_gens = zeros(size(cmz.center, 2), gen_count);
+        for i = 1:cmz.gens
+            res_gens(:, i) = cmz.generator{i} * cz.Z{:, 1};
+        end
+        res_gens(:, cmz.gens+1:cmz.gens+size(cz.Z, 2)-1) = cmz.center * cz.Z(:, 2:end);
+        counter = 1;
+        for i = 1:cmz.gens
+            for j = 1:size(cz.Z, 2)-1
+                res_gens(:, cmz.gens + size(cz.Z, 2) - 1 + counter) = cmz.generator{i} * cz.Z(:, 1+j);
+                counter = counter + 1;
+            end
+        end
+        A_hat = zeros(numel(cmz.A{1}), cmz.gens);
+        for i = 1:cmz.gens
+            A_hat(:, i) = cmz.A{1, i}(:);
+        end
+        b_hat = cmz.B(:);
+        A_kron = kron(A_hat, cz.A);
+        b_kron = kron(b_hat, cz.b);
+        res_A = zeros(size(A_hat, 1) + size(cz.A, 1) + size(A_kron, 1), size(A_hat, 2) + size(cz.A, 2) + size(A_kron, 2));
+        res_A(1:size(A_hat, 1), 1:size(A_hat, 2)) = A_hat;
+        res_A(size(A_hat, 1) + 1 : size(A_hat, 1) + size(cz.A, 1), size(A_hat, 2) + 1 : size(A_hat, 2) + size(cz.A, 2)) = cz.A;
+        res_A(end-size(A_kron, 1):end, end-size(A_kron, 2):end) = A_kron;
+        res_b = [cmz.B; cz.b; b_kron];
+
+        cMZ = conZonotope()
+    end
+elseif isa(factor2,'zonotope')
+    %same code as constrained zonotope with empty A
+    matrixczono = factor1;
+    czono = factor2;
+    Znew=matrixczono.center*czono.Z;
+   
+    for i=1:matrixczono.gens
+        %mat generators * center
+        Zadd=matrixczono.generator{i}*czono.Z(:,1);
+        Znew(:,(end+1):(end+length(czono.Z(1,1))))=Zadd;
+    end
+    Amat =[];
+    for j=1:length(factor1.A)
+        Amat(:,j) = mat2vec(factor1.A{j}) ;
+    end
+    bmat = mat2vec(factor1.B); %*factor2.Z(:,1)];
+    %noOfGen = matrixczono.gens + size(czono.Z(:,2:end),2) +matrixczono.gens * size(czono.Z(:,2:end),2);
+    sizLeftZeros = size(czono.Z(:,2:end),2);
+    sizeRightZeros = matrixczono.gens * size(czono.Z(:,2:end),2);
+    Anew= [ zeros(size(Amat,1),sizLeftZeros),Amat,...
+        zeros(size(Amat,1),sizeRightZeros)];
+    %%
+    Beta_matzono=minBeta(conZonotope(ones(2,size(Amat,2)+1),Amat,bmat));
+    
+    index=1;
+    for i =1:size(Amat,2)
+        for j=1:size(czono.Z(:,2:end),2)
+            Beta_t(index) = Beta_matzono(i)*interval(-1,1);%noneed for multiplication
+            temp = Beta_t(index);
+            maxfac(index) = max(abs(temp.inf),abs(temp.sup));
+            index = index+1;
+        end
+    end
+    index=1;
+    for i=1:matrixczono.gens
+        %generators * generators
+        for j=1:size(czono.Z(:,2:end),2)
+            Zadd=matrixczono.generator{i}*czono.Z(:,j+1)*maxfac(index);
+            Znew(:,end+1)=Zadd;
+            index = index+1;
+        end
+    end
+
+    cMZ = conZonotope( Znew,Anew,bmat);
+elseif  isnumeric(factor2)
+    cMZCenGen = mtimes@matZonotope(factor1,factor2);
+    cMZ = newConMatZonotope(cMZCenGen.center,cMZCenGen.generator,factor1.A,factor1.B);
+else
+    cMZ = mtimes@matZonotope(factor1,factor2);
+end
+
+%------------- END OF CODE --------------
